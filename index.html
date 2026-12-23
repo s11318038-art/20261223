@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>水晶軟糖餐具大作戰 - Gummy Cutlery Dart</title>
+    <!-- 載入可愛圓體字型 -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Phaser 3 與 PixiJS -->
+    <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pixi.js/7.2.4/pixi.min.js"></script>
+    <!-- 載入 Tone.js 用於無外部檔案的軟糖可愛音效 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        body {
+            font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+            background: linear-gradient(135deg, #ffe3ec 0%, #fff0f6 35%, #e3f2fd 70%, #f3e5f5 100%);
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* 水晶軟糖按鈕質感 */
+        .gummy-btn {
+            position: relative;
+            border-radius: 9999px;
+            border: 3px solid rgba(255, 255, 255, 0.85);
+            box-shadow: 
+                0 6px 0 rgba(0, 0, 0, 0.1),
+                0 10px 20px rgba(255, 133, 162, 0.3),
+                inset 0 6px 10px rgba(255, 255, 255, 0.7),
+                inset 0 -4px 8px rgba(0, 0, 0, 0.08);
+            transition: all 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+            overflow: hidden;
+        }
+
+        .gummy-btn::after {
+            content: '';
+            position: absolute;
+            top: 4px;
+            left: 15%;
+            width: 70%;
+            height: 35%;
+            background: linear-gradient(180deg, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 100%);
+            border-radius: 9999px;
+            pointer-events: none;
+        }
+
+        .gummy-btn:active {
+            transform: translateY(4px) scale(0.95);
+            box-shadow: 
+                0 2px 0 rgba(0, 0, 0, 0.1),
+                0 4px 10px rgba(255, 133, 162, 0.2),
+                inset 0 4px 6px rgba(255, 255, 255, 0.5);
+        }
+
+        .gummy-card {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 3px solid rgba(255, 255, 255, 0.9);
+            border-radius: 28px;
+            box-shadow: 
+                0 12px 32px rgba(255, 148, 178, 0.25),
+                inset 0 4px 12px rgba(255, 255, 255, 0.9);
+        }
+
+        .char-btn {
+            transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+            border: 3px solid rgba(255, 255, 255, 0.8);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.06), inset 0 3px 6px rgba(255,255,255,0.8);
+        }
+
+        .char-btn.active {
+            transform: scale(1.08) translateY(-2px);
+            border-color: #ff6b9d;
+            box-shadow: 0 8px 18px rgba(255, 107, 157, 0.35), inset 0 3px 8px rgba(255,255,255,0.9);
+            background: linear-gradient(135deg, #fff5f8 0%, #ffe0ea 100%);
+        }
+
+        /* 雙引擎疊加容器 */
+        #game-stage-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            border-radius: 28px;
+            overflow: hidden;
+            box-shadow: 
+                0 15px 35px rgba(214, 130, 175, 0.28),
+                inset 0 0 0 4px rgba(255, 255, 255, 0.85);
+            background: linear-gradient(180deg, #fff8fa 0%, #f3faff 50%, #fdf2ff 100%);
+        }
+
+        #pixi-fx-layer, #phaser-game-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #pixi-fx-layer {
+            pointer-events: none; /* 讓點擊穿透給 Phaser */
+            z-index: 2;
+        }
+
+        #phaser-game-layer {
+            z-index: 1;
+        }
+
+        /* 軟糖文字描邊效果 */
+        .gummy-text {
+            text-shadow: 0 3px 0 rgba(255, 255, 255, 0.9), 0 5px 12px rgba(255, 107, 157, 0.3);
+        }
+
+        @keyframes floatSlow {
+            0%, 100% { transform: translateY(0px); }
+            50% { transform: translateY(-6px); }
+        }
+        .animate-float {
+            animation: floatSlow 3s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col items-center justify-between p-2 sm:p-4">
+
+    <!-- 頂部狀態列 -->
+    <header class="w-full max-w-2xl flex items-center justify-between gap-2 z-20 mb-2">
+        <!-- 分數與連擊 -->
+        <div class="gummy-card px-4 py-1.5 flex items-center gap-3">
+            <div class="flex flex-col">
+                <span class="text-[10px] sm:text-xs font-bold text-pink-400 leading-none">SCORE</span>
+                <span id="score-display" class="text-xl sm:text-2xl font-black text-pink-600 gummy-text leading-tight">0</span>
+            </div>
+            <div id="combo-badge" class="hidden px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-300 to-pink-400 text-white text-xs font-black shadow-sm">
+                x2
+            </div>
+        </div>
+
+        <!-- 遊戲標題 (桌面版顯示) -->
+        <div class="hidden sm:flex flex-col items-center animate-float">
+            <h1 class="text-lg font-black bg-gradient-to-r from-pink-500 via-purple-500 to-sky-500 bg-clip-text text-transparent gummy-text">
+                水晶軟糖餐具大作戰
+            </h1>
+            <span class="text-[10px] font-bold text-purple-400 tracking-wider">PHASER + PIXIJS</span>
+        </div>
+
+        <!-- 剩餘時間與音效開關 -->
+        <div class="flex items-center gap-2">
+            <div class="gummy-card px-4 py-1.5 flex items-center gap-2">
+                <span class="text-lg">⏱️</span>
+                <span id="time-display" class="text-xl sm:text-2xl font-black text-sky-500 leading-tight">60</span>
+            </div>
+            <button id="sound-toggle" class="gummy-card w-11 h-11 flex items-center justify-center text-xl cursor-pointer hover:scale-105 transition-transform" aria-label="切換音效">
+                🔊
+            </button>
+        </div>
+    </header>
+
+    <!-- 主遊戲雙引擎舞台區 -->
+    <main class="w-full max-w-2xl flex-1 min-h-0 flex items-center justify-center z-10">
+        <div id="game-stage-wrapper">
+            <!-- 底層：Phaser 3 主遊戲層 -->
+            <div id="phaser-game-layer"></div>
+            <!-- 上層：PixiJS 水晶軟糖粒子特效層 -->
+            <div id="pixi-fx-layer"></div>
+
+            <!-- 遊戲開始覆蓋層 (必須先選餐具才能開始) -->
+            <div id="start-overlay" class="absolute inset-0 z-30 flex flex-col items-center justify-center bg-white/45 backdrop-blur-sm p-4">
+                <div class="gummy-card p-6 sm:p-8 flex flex-col items-center text-center max-w-sm w-full">
+                    <div class="text-5xl mb-2 animate-float">🍩🍴🍪</div>
+                    <h2 class="text-2xl sm:text-3xl font-black bg-gradient-to-r from-pink-500 via-purple-500 to-sky-500 bg-clip-text text-transparent mb-2">
+                        水晶軟糖餐具大作戰
+                    </h2>
+                    <p class="text-sm text-gray-600 font-medium mb-4 leading-relaxed">
+                        先選擇喜歡的可愛餐具，點擊或滑動瞄準，<br>避開<span class="text-purple-600 font-bold">壞掉的餅乾</span>，戳中想吃的軟糖與甜點！
+                    </p>
+
+                    <!-- 開始前必選餐具區塊 -->
+                    <div class="w-full mb-5">
+                        <div class="text-xs font-bold text-pink-500 mb-2">請先選擇你的餐具角色：</div>
+                        <div class="flex items-center justify-between gap-2">
+                            <button data-start-char="fork" class="start-char-btn char-btn flex-1 bg-white/90 rounded-2xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                                <span class="text-2xl">🍴</span>
+                                <span class="text-[11px] font-black text-amber-600">皇家金叉</span>
+                            </button>
+                            <button data-start-char="knife" class="start-char-btn char-btn flex-1 bg-white/90 rounded-2xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                                <span class="text-2xl">🔪</span>
+                                <span class="text-[11px] font-black text-sky-600">鑽石奶油刀</span>
+                            </button>
+                            <button data-start-char="spoon" class="start-char-btn char-btn flex-1 bg-white/90 rounded-2xl py-2.5 px-1 flex flex-col items-center justify-center gap-1 cursor-pointer">
+                                <span class="text-2xl">🥄</span>
+                                <span class="text-[11px] font-black text-pink-600">草莓布丁匙</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <button id="start-btn" disabled class="gummy-btn bg-gradient-to-r from-gray-300 to-gray-400 text-white font-black text-xl px-10 py-3 w-full opacity-70 cursor-not-allowed">
+                        請先選擇餐具
+                    </button>
+                </div>
+            </div>
+
+            <!-- 遊戲結束覆蓋層 -->
+            <div id="gameover-overlay" class="hidden absolute inset-0 z-30 flex flex-col items-center justify-center bg-white/45 backdrop-blur-sm p-4">
+                <div class="gummy-card p-6 sm:p-8 flex flex-col items-center text-center max-w-sm w-full">
+                    <div class="text-5xl mb-2">🎉🍬</div>
+                    <h2 class="text-2xl sm:text-3xl font-black text-pink-500 mb-1">吃得超滿足！</h2>
+                    <p class="text-xs font-bold text-gray-400 mb-4">本次戰績</p>
+                    
+                    <div class="w-full bg-white/80 rounded-2xl p-4 mb-6 flex justify-around border-2 border-pink-100">
+                        <div>
+                            <div class="text-xs font-bold text-pink-400">總得分</div>
+                            <div id="final-score" class="text-3xl font-black text-pink-600">0</div>
+                        </div>
+                        <div class="w-px bg-pink-100"></div>
+                        <div>
+                            <div class="text-xs font-bold text-amber-400">吃到甜點</div>
+                            <div id="final-hits" class="text-3xl font-black text-amber-500">0</div>
+                        </div>
+                    </div>
+
+                    <button id="restart-btn" class="gummy-btn bg-gradient-to-r from-sky-400 to-indigo-400 text-white font-black text-lg px-8 py-3 w-full">
+                        再來一局！
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 底部餐具角色選擇列 -->
+    <footer class="w-full max-w-2xl mt-2.5 z-20">
+        <div class="gummy-card p-2 flex items-center justify-between gap-2">
+            <!-- 角色 1：皇家金叉 -->
+            <button data-char="fork" class="char-btn active flex-1 bg-white/85 rounded-2xl py-2 px-1 sm:px-3 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer">
+                <span class="text-2xl sm:text-3xl">🍴</span>
+                <div class="text-left leading-tight">
+                    <div class="text-xs sm:text-sm font-black text-amber-600">皇家金叉</div>
+                    <div class="text-[10px] font-bold text-amber-400 hidden sm:block">射速快</div>
+                </div>
+            </button>
+
+            <!-- 角色 2：鑽石奶油刀 -->
+            <button data-char="knife" class="char-btn flex-1 bg-white/85 rounded-2xl py-2 px-1 sm:px-3 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer">
+                <span class="text-2xl sm:text-3xl">🔪</span>
+                <div class="text-left leading-tight">
+                    <div class="text-xs sm:text-sm font-black text-sky-600">鑽石奶油刀</div>
+                    <div class="text-[10px] font-bold text-sky-400 hidden sm:block">極速飛鏢</div>
+                </div>
+            </button>
+
+            <!-- 角色 3：草莓布丁匙 -->
+            <button data-char="spoon" class="char-btn flex-1 bg-white/85 rounded-2xl py-2 px-1 sm:px-3 flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer">
+                <span class="text-2xl sm:text-3xl">🥄</span>
+                <div class="text-left leading-tight">
+                    <div class="text-xs sm:text-sm font-black text-pink-600">草莓布丁匙</div>
+                    <div class="text-[10px] font-bold text-pink-400 hidden sm:block">分數加成</div>
+                </div>
+            </button>
+        </div>
+    </footer>
+
+    <script>
+        /**
+         * 全域遊戲狀態與角色設定
+         */
+        const GAME_STATE = {
+            selectedChar: 'fork',
+            hasSelectedStartChar: false,
+            score: 0,
+            hits: 0,
+            combo: 0,
+            timeLeft: 60,
+            isPlaying: false,
+            soundEnabled: true
+        };
+
+        const CHARACTERS = {
+            fork: {
+                name: '皇家金叉',
+                speed: 780,
+                cooldown: 160,
+                scoreMult: 1,
+                radius: 20,
+                color: 0xffc857,
+                glow: 0xffe599
+            },
+            knife: {
+                name: '鑽石奶油刀',
+                speed: 1150,
+                cooldown: 240,
+                scoreMult: 1.2,
+                radius: 16,
+                color: 0x70d6ff,
+                glow: 0xbde0fe
+            },
+            spoon: {
+                name: '草莓布丁匙',
+                speed: 650,
+                cooldown: 260,
+                scoreMult: 1.5,
+                radius: 28,
+                color: 0xff85a2,
+                glow: 0xffc2d1
+            }
+        };
+
+        /**
+         * Tone.js 可愛軟糖音效合成器 (無外部音檔依賴)
+         */
+        let audioInitialized = false;
+        let shootSynth, hitSynth, comboSynth;
+
+        function initAudio() {
+            if (audioInitialized) return;
+            try {
+                Tone.start();
+                shootSynth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.01, decay: 0.1, sustain: 0, release: 0.1 }
+                }).toDestination();
+                shootSynth.volume.value = -10;
+
+                hitSynth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.01, decay: 0.18, sustain: 0, release: 0.15 }
+                }).toDestination();
+                hitSynth.volume.value = -8;
+
+                comboSynth = new Tone.Synth({
+                    oscillator: { type: 'sine' },
+                    envelope: { attack: 0.02, decay: 0.25, sustain: 0.05, release: 0.2 }
+                }).toDestination();
+                comboSynth.volume.value = -6;
+
+                audioInitialized = true;
+            } catch (e) {
+                console.warn('音效初始化略過:', e);
+            }
+        }
+
+        function playShootSound() {
+            if (!GAME_STATE.soundEnabled || !shootSynth) return;
+            shootSynth.triggerAttackRelease('G5', '0.08');
+        }
+
+        function playHitSound(isGolden, combo, isBad = false) {
+            if (!GAME_STATE.soundEnabled || !hitSynth) return;
+            if (isBad) {
+                hitSynth.triggerAttackRelease(['C3', 'B2'], '0.25');
+                return;
+            }
+            const baseNotes = ['C5', 'D5', 'E5', 'G5', 'A5', 'C6'];
+            const note = baseNotes[Math.min(combo, baseNotes.length - 1)];
+            if (isGolden) {
+                hitSynth.triggerAttackRelease(['C5', 'E5', 'G5', 'C6'], '0.25');
+            } else {
+                hitSynth.triggerAttackRelease(note, '0.12');
+            }
+        }
+
+        /**
+         * =================================================================
+         *  PixiJS 水晶軟糖特效層 (負責高光粒子、軟糖果凍爆裂與漂浮光球)
+         * =================================================================
+         */
+        let pixiApp;
+        let pixiParticles = [];
+        let pixiFloaters = [];
+
+        function initPixiFX() {
+            const container = document.getElementById('pixi-fx-layer');
+            const rect = container.getBoundingClientRect();
+
+            pixiApp = new PIXI.Application({
+                width: rect.width || 600,
+                height: rect.height || 500,
+                backgroundAlpha: 0,
+                antialias: true,
+                resolution: window.devicePixelRatio || 1,
+                autoDensity: true
+            });
+
+            container.appendChild(pixiApp.view);
+
+            // 建立背景夢幻軟糖光暈氣泡
+            const bubbleColors = [0xffb3c6, 0xffe5b4, 0xc9e4ff, 0xe2cfff];
+            for (let i = 0; i < 14; i++) {
+                const bubble = new PIXI.Graphics();
+                const radius = 15 + Math.random() * 35;
+                const color = bubbleColors[i % bubbleColors.length];
+                bubble.beginFill(color, 0.22);
+                bubble.drawCircle(0, 0, radius);
+                bubble.endFill();
+                // 內高光
+                bubble.beginFill(0xffffff, 0.4);
+                bubble.drawEllipse(-radius * 0.3, -radius * 0.3, radius * 0.35, radius * 0.2);
+                bubble.endFill();
+
+                bubble.x = Math.random() * pixiApp.screen.width;
+                bubble.y = Math.random() * pixiApp.screen.height;
+                bubble.vx = (Math.random() - 0.5) * 0.4;
+                bubble.vy = -0.2 - Math.random() * 0.4;
+                pixiApp.stage.addChild(bubble);
+                pixiFloaters.push(bubble);
+            }
+
+            // PixiJS 更新迴圈
+            pixiApp.ticker.add(() => {
+                // 更新背景氣泡
+                for (let b of pixiFloaters) {
+                    b.x += b.vx;
+                    b.y += b.vy;
+                    if (b.y < -60) {
+                        b.y = pixiApp.screen.height + 60;
+                        b.x = Math.random() * pixiApp.screen.width;
+                    }
+                    if (b.x < -60) b.x = pixiApp.screen.width + 60;
+                    if (b.x > pixiApp.screen.width + 60) b.x = -60;
+                }
+
+                // 更新軟糖爆裂粒子
+                for (let i = pixiParticles.length - 1; i >= 0; i--) {
+                    const p = pixiParticles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.vy += 0.18; // 輕微重力
+                    p.rotation += p.vRot;
+                    p.alpha -= p.decay;
+                    p.scale.set(p.scale.x * 0.96);
+
+                    if (p.alpha <= 0) {
+                        pixiApp.stage.removeChild(p);
+                        pixiParticles.splice(i, 1);
+                    }
+                }
+            });
+        }
+
+        // 在指定座標產生 PixiJS 水晶軟糖爆裂特效
+        function spawnGummyBurst(x, y, colorHex, count = 16, isGolden = false) {
+            if (!pixiApp) return;
+            const palette = isGolden 
+                ? [0xffd700, 0xfff3b0, 0xffffff, 0xffa600] 
+                : [colorHex, 0xffffff, 0xffb3c6, 0xa0c4ff];
+
+            for (let i = 0; i < count; i++) {
+                const g = new PIXI.Graphics();
+                const col = palette[Math.floor(Math.random() * palette.length)];
+                const size = 5 + Math.random() * 9;
+
+                g.beginFill(col, 0.9);
+                if (i % 3 === 0) {
+                    // 星星軟糖
+                    g.drawRoundedRect(-size/2, -size/2, size, size, size * 0.4);
+                } else {
+                    // 水晶圓糖
+                    g.drawCircle(0, 0, size * 0.6);
+                }
+                g.endFill();
+
+                // 白邊高光
+                g.beginFill(0xffffff, 0.7);
+                g.drawCircle(-size * 0.18, -size * 0.18, size * 0.22);
+                g.endFill();
+
+                g.x = x;
+                g.y = y;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 2.5 + Math.random() * 6.5;
+                g.vx = Math.cos(angle) * speed;
+                g.vy = Math.sin(angle) * speed - 1.5;
+                g.vRot = (Math.random() - 0.5) * 0.25;
+                g.decay = 0.02 + Math.random() * 0.025;
+
+                pixiApp.stage.addChild(g);
+                pixiParticles.push(g);
+            }
+        }
+
+        /**
+         * =================================================================
+         *  Phaser 3 主遊戲場景 (負責餐具繪製、甜點生成、物理與碰撞)
+         * =================================================================
+         */
+        let phaserGame;
+        let mainSceneRef;
+
+        class MainGameScene extends Phaser.Scene {
+            constructor() {
+                super('MainGameScene');
+            }
+
+            create() {
+                mainSceneRef = this;
+                this.lastShotTime = 0;
+                this.foods = this.physics.add.group();
+                this.projectiles = this.physics.add.group();
+
+                // 動態生成水晶軟糖感材質 (完全不依賴外部圖片)
+                this.generateCutleryTextures();
+                this.generateFoodTextures();
+
+                // 建立底部餐具發射座
+                const startX = this.scale.width / 2;
+                const startY = this.scale.height - 52;
+                this.launcher = this.add.image(startX, startY, `char_${GAME_STATE.selectedChar}`);
+                this.launcher.setScale(1.1);
+                this.launcher.setDepth(10);
+
+                // 瞄準虛線指示器
+                this.aimLine = this.add.graphics();
+                this.aimLine.setDepth(5);
+
+                // 輸入控制 (支援滑鼠移動與觸控點擊)
+                this.input.on('pointermove', (pointer) => {
+                    this.updateAim(pointer);
+                });
+
+                this.input.on('pointerdown', (pointer) => {
+                    if (!GAME_STATE.isPlaying) return;
+                    initAudio();
+                    this.updateAim(pointer);
+                    this.fireDart(pointer);
+                });
+
+                // 物理重疊偵測 (飛鏢餐具戳中食物)
+                this.physics.add.overlap(this.projectiles, this.foods, this.handleHitFood, null, this);
+
+                // 定時生成食物
+                this.foodTimer = this.time.addEvent({
+                    delay: 850,
+                    callback: this.spawnRandomFood,
+                    callbackScope: this,
+                    loop: true
+                });
+
+                // 倒數計時器
+                this.gameTimer = this.time.addEvent({
+                    delay: 1000,
+                    callback: this.tickTimer,
+                    callbackScope: this,
+                    loop: true
+                });
+
+                // 預先放幾個甜點在場上讓畫面熱鬧
+                for (let i = 0; i < 4; i++) {
+                    this.spawnRandomFood(true);
+                }
+            }
+
+            // 繪製高級可愛餐具材質 (金叉、鑽石刀、草莓匙)
+            generateCutleryTextures() {
+                // 1. 皇家金叉
+                let g = this.make.graphics({ add: false });
+                // 把手
+                g.fillStyle(0xffc857, 1);
+                g.fillRoundedRect(24, 34, 12, 42, 6);
+                g.lineStyle(3, 0xffffff, 0.9);
+                g.strokeRoundedRect(24, 34, 12, 42, 6);
+                // 叉頭
+                g.fillStyle(0xffe066, 1);
+                g.fillRoundedRect(14, 16, 32, 22, 10);
+                // 叉齒
+                g.fillRoundedRect(14, 4, 7, 20, 3.5);
+                g.fillRoundedRect(26.5, 2, 7, 22, 3.5);
+                g.fillRoundedRect(39, 4, 7, 20, 3.5);
+                g.lineStyle(2.5, 0xffffff, 0.95);
+                g.strokeRoundedRect(14, 4, 7, 20, 3.5);
+                g.strokeRoundedRect(26.5, 2, 7, 22, 3.5);
+                g.strokeRoundedRect(39, 4, 7, 20, 3.5);
+                // 可愛寶石點綴
+                g.fillStyle(0xff6b9d, 1);
+                g.fillCircle(30, 62, 4.5);
+                g.generateTexture('char_fork', 60, 80);
+
+                // 2. 鑽石奶油刀
+                g = this.make.graphics({ add: false });
+                g.fillStyle(0x70d6ff, 1);
+                g.fillRoundedRect(23, 38, 14, 38, 7);
+                g.lineStyle(3, 0xffffff, 0.9);
+                g.strokeRoundedRect(23, 38, 14, 38, 7);
+                // 刀刃
+                g.fillStyle(0xbde0fe, 1);
+                g.beginPath();
+                g.moveTo(23, 40);
+                g.lineTo(23, 6);
+                g.arc(30, 12, 10, Math.PI, 0, false);
+                g.lineTo(40, 40);
+                g.closePath();
+                g.fillPath();
+                g.lineStyle(2.5, 0xffffff, 0.95);
+                g.strokePath();
+                // 鑽石反光
+                g.fillStyle(0xffffff, 0.85);
+                g.fillCircle(30, 56, 4);
+                g.generateTexture('char_knife', 60, 80);
+
+                // 3. 草莓布丁匙
+                g = this.make.graphics({ add: false });
+                g.fillStyle(0xff85a2, 1);
+                g.fillRoundedRect(24, 38, 12, 38, 6);
+                g.lineStyle(3, 0xffffff, 0.9);
+                g.strokeRoundedRect(24, 38, 12, 38, 6);
+                // 湯匙頭
+                g.fillStyle(0xffb3c6, 1);
+                g.fillEllipse(30, 22, 34, 38);
+                g.lineStyle(3, 0xffffff, 0.95);
+                g.strokeEllipse(30, 22, 34, 38);
+                // 果凍內凹高光
+                g.fillStyle(0xffffff, 0.65);
+                g.fillEllipse(24, 15, 10, 14);
+                g.fillStyle(0xffe066, 1);
+                g.fillCircle(30, 62, 4);
+                g.generateTexture('char_spoon', 60, 80);
+            }
+
+            // 繪製水晶軟糖感甜點材質 (甜甜圈、餅乾、馬卡龍、黃金糖)
+            generateFoodTextures() {
+                // 甜甜圈
+                let g = this.make.graphics({ add: false });
+                g.fillStyle(0xff85a2, 1);
+                g.fillCircle(32, 32, 26);
+                g.lineStyle(3.5, 0xffffff, 0.9);
+                g.strokeCircle(32, 32, 26);
+                g.fillStyle(0xfff5f8, 1);
+                g.fillCircle(32, 32, 10);
+                // 糖粒
+                g.fillStyle(0xffe066, 1); g.fillCircle(20, 20, 3);
+                g.fillStyle(0x70d6ff, 1); g.fillCircle(44, 24, 3);
+                g.fillStyle(0xc9e4ff, 1); g.fillCircle(32, 48, 3);
+                g.fillStyle(0xffffff, 0.7); g.fillEllipse(22, 16, 10, 5);
+                g.generateTexture('food_donut', 64, 64);
+
+                // 奶油餅乾
+                g = this.make.graphics({ add: false });
+                g.fillStyle(0xf4a261, 1);
+                g.fillCircle(32, 32, 25);
+                g.lineStyle(3, 0xffffff, 0.85);
+                g.strokeCircle(32, 32, 25);
+                g.fillStyle(0x6d4c41, 0.9);
+                g.fillCircle(23, 24, 4);
+                g.fillCircle(40, 26, 4.5);
+                g.fillCircle(29, 41, 4);
+                g.fillCircle(42, 40, 3.2);
+                g.fillStyle(0xffffff, 0.5); g.fillEllipse(22, 16, 10, 6);
+                g.generateTexture('food_cookie', 64, 64);
+
+                // 夢幻馬卡龍
+                g = this.make.graphics({ add: false });
+                g.fillStyle(0xc77dff, 1);
+                g.fillRoundedRect(10, 14, 44, 16, 8);
+                g.fillRoundedRect(10, 34, 44, 16, 8);
+                g.fillStyle(0xffffff, 0.95);
+                g.fillRoundedRect(12, 28, 40, 8, 4);
+                g.lineStyle(2.5, 0xffffff, 0.9);
+                g.strokeRoundedRect(10, 14, 44, 16, 8);
+                g.strokeRoundedRect(10, 34, 44, 16, 8);
+                g.generateTexture('food_macaron', 64, 64);
+
+                // 黃金星星軟糖 (高分驚喜)
+                g = this.make.graphics({ add: false });
+                g.fillStyle(0xffd700, 1);
+                g.fillCircle(32, 32, 24);
+                g.lineStyle(4, 0xffffff, 0.95);
+                g.strokeCircle(32, 32, 24);
+                g.fillStyle(0xfff3b0, 1);
+                g.fillCircle(32, 32, 14);
+                g.fillStyle(0xffffff, 0.9);
+                g.fillCircle(24, 22, 5);
+                g.generateTexture('food_golden', 64, 64);
+
+                // 壞掉的餅乾 (紫黑色發霉裂痕，射中會扣分)
+                g = this.make.graphics({ add: false });
+                g.fillStyle(0x5c4b51, 1);
+                g.fillCircle(32, 32, 25);
+                g.lineStyle(3, 0x9d4edd, 0.9);
+                g.strokeCircle(32, 32, 25);
+                // 發霉斑點
+                g.fillStyle(0x7b2cbf, 0.85);
+                g.fillCircle(20, 22, 5);
+                g.fillCircle(43, 25, 4.5);
+                g.fillCircle(35, 44, 5.5);
+                // 裂痕
+                g.lineStyle(2.5, 0x2b2d42, 0.9);
+                g.beginPath();
+                g.moveTo(24, 14);
+                g.lineTo(31, 29);
+                g.lineTo(25, 44);
+                g.strokePath();
+                // 叉叉眼睛 (暈眩感)
+                g.lineStyle(2.5, 0xffffff, 0.9);
+                g.beginPath();
+                g.moveTo(19, 25); g.lineTo(25, 31);
+                g.moveTo(25, 25); g.lineTo(19, 31);
+                g.moveTo(37, 25); g.lineTo(43, 31);
+                g.moveTo(43, 25); g.lineTo(37, 31);
+                g.strokePath();
+                g.generateTexture('food_bad_cookie', 64, 64);
+            }
+
+            updateLauncherTexture() {
+                if (this.launcher) {
+                    this.launcher.setTexture(`char_${GAME_STATE.selectedChar}`);
+                    // Q彈切換動畫
+                    this.tweens.add({
+                        targets: this.launcher,
+                        scaleX: 1.35,
+                        scaleY: 0.85,
+                        duration: 90,
+                        yoyo: true,
+                        ease: 'Quad.easeOut'
+                    });
+                }
+            }
+
+            updateAim(pointer) {
+                if (!this.launcher) return;
+                const angle = Phaser.Math.Angle.Between(this.launcher.x, this.launcher.y, pointer.x, pointer.y);
+                // 限制往上射的角度
+                const clampedAngle = Phaser.Math.Clamp(angle, -Math.PI + 0.25, -0.25);
+                this.launcher.rotation = clampedAngle + Math.PI / 2;
+
+                // 繪製可愛圓點瞄準線
+                this.aimLine.clear();
+                if (!GAME_STATE.isPlaying) return;
+                this.aimLine.fillStyle(CHARACTERS[GAME_STATE.selectedChar].color, 0.55);
+                for (let i = 1; i <= 6; i++) {
+                    const dist = i * 32;
+                    const px = this.launcher.x + Math.cos(clampedAngle) * dist;
+                    const py = this.launcher.y + Math.sin(clampedAngle) * dist;
+                    this.aimLine.fillCircle(px, py, 5 - i * 0.4);
+                }
+            }
+
+            fireDart(pointer) {
+                const now = this.time.now;
+                const charCfg = CHARACTERS[GAME_STATE.selectedChar];
+                if (now - this.lastShotTime < charCfg.cooldown) return;
+                this.lastShotTime = now;
+
+                const angle = Phaser.Math.Angle.Between(this.launcher.x, this.launcher.y, pointer.x, pointer.y);
+                const clampedAngle = Phaser.Math.Clamp(angle, -Math.PI + 0.25, -0.25);
+
+                const dart = this.projectiles.create(this.launcher.x, this.launcher.y, `char_${GAME_STATE.selectedChar}`);
+                dart.setScale(0.75);
+                dart.rotation = clampedAngle + Math.PI / 2;
+                dart.body.setCircle(charCfg.radius);
+                dart.setVelocity(
+                    Math.cos(clampedAngle) * charCfg.speed,
+                    Math.sin(clampedAngle) * charCfg.speed
+                );
+                dart.setDepth(8);
+
+                // 發射後座力 Q 彈動畫
+                this.tweens.add({
+                    targets: this.launcher,
+                    y: this.scale.height - 42,
+                    scaleY: 0.9,
+                    duration: 70,
+                    yoyo: true,
+                    ease: 'Bounce.easeOut'
+                });
+
+                playShootSound();
+            }
+
+            spawnRandomFood(isInitial = false) {
+                if (!GAME_STATE.isPlaying && !isInitial) return;
+                if (this.foods.getLength() >= 10) return;
+
+                const foodTypes = [
+                    { key: 'food_donut', pts: 10, color: 0xff85a2, golden: false, bad: false },
+                    { key: 'food_cookie', pts: 15, color: 0xf4a261, golden: false, bad: false },
+                    { key: 'food_macaron', pts: 20, color: 0xc77dff, golden: false, bad: false },
+                    { key: 'food_golden', pts: 50, color: 0xffd700, golden: true, bad: false },
+                    { key: 'food_bad_cookie', pts: -20, color: 0x7b2cbf, golden: false, bad: true }
+                ];
+
+                const rand = Math.random();
+                let type;
+                if (isInitial) {
+                    type = foodTypes[Math.floor(Math.random() * 3)];
+                } else if (rand > 0.88) {
+                    type = foodTypes[3]; // 黃金軟糖
+                } else if (rand > 0.68) {
+                    type = foodTypes[4]; // 壞掉的餅乾 (約 20% 機率)
+                } else {
+                    type = foodTypes[Math.floor(Math.random() * 3)];
+                }
+
+                const fromLeft = Math.random() > 0.5;
+                const x = isInitial 
+                    ? Phaser.Math.Between(60, this.scale.width - 60) 
+                    : (fromLeft ? -35 : this.scale.width + 35);
+                const y = Phaser.Math.Between(70, Math.max(150, this.scale.height * 0.62));
+
+                const food = this.foods.create(x, y, type.key);
+                food.foodData = type;
+                food.setScale(type.golden ? 0.95 : 0.88);
+                food.body.setCircle(24);
+                
+                const speedX = Phaser.Math.Between(55, 130) * (fromLeft ? 1 : -1);
+                food.setVelocity(speedX, Phaser.Math.Between(-20, 20));
+                food.setAngularVelocity(Phaser.Math.Between(-60, 60));
+
+                // 果凍呼吸縮放動畫
+                this.tweens.add({
+                    targets: food,
+                    scaleX: food.scaleX * 1.12,
+                    scaleY: food.scaleY * 0.92,
+                    duration: 500 + Math.random() * 300,
+                    yoyo: true,
+                    repeat: -1,
+                    ease: 'Sine.easeInOut'
+                });
+            }
+
+            handleHitFood(dart, food) {
+                if (!food.active || !dart.active) return;
+
+                const data = food.foodData;
+                const charCfg = CHARACTERS[GAME_STATE.selectedChar];
+
+                if (data.bad) {
+                    // 射中壞掉的餅乾：扣分、斷連擊、畫面輕微震動
+                    GAME_STATE.combo = 0;
+                    GAME_STATE.score = Math.max(0, GAME_STATE.score + data.pts);
+                    this.cameras.main.shake(180, 0.012);
+                    spawnGummyBurst(food.x, food.y, 0x5c4b51, 14, false);
+
+                    const popText = this.add.text(food.x, food.y, `${data.pts} 🤢`, {
+                        fontFamily: 'Fredoka, Noto Sans TC',
+                        fontSize: '26px',
+                        fontStyle: 'bold',
+                        color: '#7b2cbf',
+                        stroke: '#ffffff',
+                        strokeThickness: 5
+                    }).setOrigin(0.5).setDepth(20);
+
+                    this.tweens.add({
+                        targets: popText,
+                        y: food.y - 50,
+                        alpha: 0,
+                        scale: 1.2,
+                        duration: 650,
+                        ease: 'Quad.easeOut',
+                        onComplete: () => popText.destroy()
+                    });
+
+                    playHitSound(false, 0, true);
+                    updateHUD();
+                    food.destroy();
+                    dart.destroy();
+                    return;
+                }
+
+                GAME_STATE.combo++;
+                GAME_STATE.hits++;
+                const earned = Math.round(data.pts * charCfg.scoreMult * (1 + Math.min(GAME_STATE.combo - 1, 10) * 0.1));
+                GAME_STATE.score += earned;
+
+                // 觸發 PixiJS 水晶軟糖粒子爆裂特效
+                spawnGummyBurst(food.x, food.y, data.color, data.golden ? 26 : 16, data.golden);
+
+                // 浮動得分文字
+                const popText = this.add.text(food.x, food.y, `+${earned}`, {
+                    fontFamily: 'Fredoka, Noto Sans TC',
+                    fontSize: data.golden ? '30px' : '22px',
+                    fontStyle: 'bold',
+                    color: data.golden ? '#f59e0b' : '#ec4899',
+                    stroke: '#ffffff',
+                    strokeThickness: 5
+                }).setOrigin(0.5).setDepth(20);
+
+                this.tweens.add({
+                    targets: popText,
+                    y: food.y - 55,
+                    alpha: 0,
+                    scale: 1.3,
+                    duration: 650,
+                    ease: 'Quad.easeOut',
+                    onComplete: () => popText.destroy()
+                });
+
+                playHitSound(data.golden, GAME_STATE.combo);
+                updateHUD();
+
+                // 銷毀食物與飛鏢
+                food.destroy();
+                dart.destroy();
+            }
+
+            tickTimer() {
+                if (!GAME_STATE.isPlaying) return;
+                GAME_STATE.timeLeft--;
+                updateHUD();
+                if (GAME_STATE.timeLeft <= 0) {
+                    endGame();
+                }
+            }
+
+            update() {
+                // 清理飛出畫面的飛鏢
+                this.projectiles.children.each((dart) => {
+                    if (dart.y < -50 || dart.x < -50 || dart.x > this.scale.width + 50) {
+                        dart.destroy();
+                    }
+                });
+
+                // 讓飄出邊界的食物循環回來
+                this.foods.children.each((food) => {
+                    if (food.x < -60) food.x = this.scale.width + 50;
+                    if (food.x > this.scale.width + 60) food.x = -50;
+                    if (food.y < 40) food.setVelocityY(Math.abs(food.body.velocity.y));
+                    if (food.y > this.scale.height * 0.68) food.setVelocityY(-Math.abs(food.body.velocity.y));
+                });
+            }
+        }
+
+        function initPhaser() {
+            const container = document.getElementById('phaser-game-layer');
+            const rect = container.getBoundingClientRect();
+
+            const config = {
+                type: Phaser.AUTO,
+                parent: 'phaser-game-layer',
+                width: rect.width || 600,
+                height: rect.height || 500,
+                transparent: true,
+                physics: {
+                    default: 'arcade',
+                    arcade: { debug: false }
+                },
+                scale: {
+                    mode: Phaser.Scale.RESIZE,
+                    autoCenter: Phaser.Scale.CENTER_BOTH
+                },
+                scene: [MainGameScene]
+            };
+
+            phaserGame = new Phaser.Game(config);
+        }
+
+        /**
+         * UI 控制與遊戲流程
+         */
+        function updateHUD() {
+            document.getElementById('score-display').textContent = GAME_STATE.score;
+            document.getElementById('time-display').textContent = GAME_STATE.timeLeft;
+            const comboBadge = document.getElementById('combo-badge');
+            if (GAME_STATE.combo >= 2) {
+                comboBadge.textContent = `Combo x${GAME_STATE.combo}`;
+                comboBadge.classList.remove('hidden');
+            } else {
+                comboBadge.classList.add('hidden');
+            }
+        }
+
+        function startGame() {
+            if (!GAME_STATE.hasSelectedStartChar) return;
+            initAudio();
+            GAME_STATE.score = 0;
+            GAME_STATE.hits = 0;
+            GAME_STATE.combo = 0;
+            GAME_STATE.timeLeft = 60;
+            GAME_STATE.isPlaying = true;
+            updateHUD();
+
+            document.getElementById('start-overlay').classList.add('hidden');
+            document.getElementById('gameover-overlay').classList.add('hidden');
+        }
+
+        function endGame() {
+            GAME_STATE.isPlaying = false;
+            document.getElementById('final-score').textContent = GAME_STATE.score;
+            document.getElementById('final-hits').textContent = GAME_STATE.hits;
+            document.getElementById('gameover-overlay').classList.remove('hidden');
+        }
+
+        // 統一同步餐具角色選擇狀態（開始畫面與底部欄）
+        function selectCharacter(charKey) {
+            GAME_STATE.selectedChar = charKey;
+            GAME_STATE.hasSelectedStartChar = true;
+
+            document.querySelectorAll('.char-btn').forEach(b => {
+                if (b.dataset.char === charKey || b.dataset.startChar === charKey) {
+                    b.classList.add('active');
+                } else {
+                    b.classList.remove('active');
+                }
+            });
+
+            // 解鎖開始按鈕
+            const startBtn = document.getElementById('start-btn');
+            if (startBtn) {
+                startBtn.disabled = false;
+                startBtn.classList.remove('from-gray-300', 'to-gray-400', 'opacity-70', 'cursor-not-allowed');
+                startBtn.classList.add('from-pink-400', 'to-rose-400', 'cursor-pointer');
+                startBtn.textContent = '開始開吃！';
+            }
+
+            if (mainSceneRef) {
+                mainSceneRef.updateLauncherTexture();
+            }
+        }
+
+        // 綁定開始畫面的必選角色按鈕
+        document.querySelectorAll('.start-char-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                initAudio();
+                selectCharacter(btn.dataset.startChar);
+            });
+        });
+
+        // 綁定底部角色切換按鈕
+        document.querySelectorAll('footer .char-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                initAudio();
+                selectCharacter(btn.dataset.char);
+            });
+        });
+
+        // 綁定開始與重新開始按鈕
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('restart-btn').addEventListener('click', startGame);
+
+        // 音效開關
+        document.getElementById('sound-toggle').addEventListener('click', (e) => {
+            GAME_STATE.soundEnabled = !GAME_STATE.soundEnabled;
+            e.currentTarget.textContent = GAME_STATE.soundEnabled ? '🔊' : '🔇';
+        });
+
+        // 視窗縮放同步更新 PixiJS 畫布尺寸
+        window.addEventListener('resize', () => {
+            const container = document.getElementById('pixi-fx-layer');
+            if (pixiApp && container) {
+                const rect = container.getBoundingClientRect();
+                pixiApp.renderer.resize(rect.width, rect.height);
+            }
+        });
+
+        // 啟動雙引擎
+        window.addEventListener('load', () => {
+            initPixiFX();
+            initPhaser();
+        });
+    </script>
+</body>
+</html>
